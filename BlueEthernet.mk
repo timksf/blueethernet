@@ -23,7 +23,7 @@ BLUEETHERNET_RTL_EXCLUDE  := udp_checksum_gen.v eth_mac_1g_rgmii_fifo.v iddr.v o
 BLUEETHERNET_UPSTREAM_RTL := $(filter-out $(addprefix %/,$(BLUEETHERNET_RTL_EXCLUDE)), \
                                $(wildcard $(BLUEETHERNET_UPSTREAM)/rtl/*.v))
 
-EXTRA_BSV_LIBS    += $(BLUEETHERNET_SRC) $(BLUEETHERNET_SRC)/wrap
+EXTRA_BSV_LIBS    += $(BLUEETHERNET_SRC) $(BLUEETHERNET_SRC)/wrap $(BLUEETHERNET_SRC)/stack
 VERILOGDIR_EXTRAS += $(wildcard $(BLUEETHERNET_RTL)/*.v) $(BLUEETHERNET_UPSTREAM_RTL) $(BLUEETHERNET_UPSTREAM)/lib/axis/rtl
 
 $(info Adding BlueEthernet from $(BLUEETHERNET_SRC))

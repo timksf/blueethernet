@@ -60,7 +60,11 @@ rtl_y      := $(foreach d,$(subst :, ,$(rtl_search)) $(bsc_libdir)/Verilog,-y $(
 test_build := $(abspath build/test)
 doc_build  := $(abspath build/csr-docs)
 
-tests := regs mdio traffic udp traffic-stack rgmii rgmii100
+# native protocol stack: packet blocks and layers, one test per part and width in bytes
+stack_widths := 1 2 4 8 16 32 64
+stack_tests  := $(foreach p,headers packets send receive arp full,$(foreach n,$(stack_widths),stack-$(p)-$(n))) stack-wrapped
+
+tests := regs mdio traffic udp traffic-stack rgmii rgmii100 $(stack_tests)
 
 .PHONY: test $(addprefix test-,$(tests)) csr_docs
 test: $(addprefix test-,$(tests))
@@ -95,6 +99,56 @@ define harness_test
 	cd $(test_build)/$(1) && timeout $(4) vvp -n test | tee run.log
 	grep -q '^PASS:' $(test_build)/$(1)/run.log
 endef
+
+# plays packets with and without stalls, a Python model judges them: $(1) name, $(2) part, $(3) width, $(4) script
+define stack_run
+	for mode in stall free; do \
+		mkdir -p $(test_build)/$(1)/$$mode && \
+		python3 test/stack/$(4).py gen $(2) $(3) $$mode $(test_build)/$(1)/$$mode && \
+		(cd $(test_build)/$(1)/$$mode && timeout 300s ../test +$$mode > run.log 2>&1) && \
+		python3 test/stack/$(4).py check $(2) $(3) $$mode $(test_build)/$(1)/$$mode || exit 1; \
+	done
+endef
+
+# $(1) name, $(2) part, $(3) width, $(4) script, $(5) package, $(6) further modules with a boundary. Without
+# -aggressive-conditions, the stack must not depend on it.
+define stack_test
+	mkdir -p $(test_build)/$(1)
+	$(BSV) -u -sim -steps-warn-interval 2000000 $(STACK_FLAGS) -p +:$(CURDIR)/test/stack:$(BLUEETHERNET_SRC)/stack \
+		-bdir $(test_build)/$(1) -simdir $(test_build)/$(1) -info-dir $(test_build)/$(1) \
+		$(addprefix -g ,$(6)) -g mk$(5)$(3) test/stack/$(5).bsv
+	$(BSV) -sim -e mk$(5)$(3) -bdir $(test_build)/$(1) -simdir $(test_build)/$(1) -o $(test_build)/$(1)/test
+	$(call stack_run,$(1),$(2),$(3),$(4))
+endef
+
+$(addprefix test-stack-headers-,$(stack_widths)): test-stack-headers-%:
+	$(call stack_test,stack-headers-$*,headers,$*,stack_test,TestHeaders)
+
+$(addprefix test-stack-packets-,$(stack_widths)): test-stack-packets-%:
+	$(call stack_test,stack-packets-$*,packets,$*,stack_test,TestPackets)
+
+$(addprefix test-stack-send-,$(stack_widths)): test-stack-send-%:
+	$(call stack_test,stack-send-$*,send,$*,layer_test,TestSend)
+
+$(addprefix test-stack-receive-,$(stack_widths)): test-stack-receive-%:
+	$(call stack_test,stack-receive-$*,receive,$*,layer_test,TestReceive)
+
+$(addprefix test-stack-arp-,$(stack_widths)): test-stack-arp-%:
+	$(call stack_test,stack-arp-$*,arp,$*,layer_test,TestArp)
+
+# the complete endpoint on a network with other hosts
+$(addprefix test-stack-full-,$(stack_widths)): test-stack-full-%:
+	$(call stack_test,stack-full-$*,stack,$*,layer_test,TestStack,mkStackDut$*)
+
+# the native endpoint and the wrapped RTL side by side
+test-stack-wrapped:
+	mkdir -p $(test_build)/stack-wrapped
+	$(BSV) -u -verilog $(STACK_FLAGS) -p +:$(CURDIR)/test/stack:$(subst $(SPACE),:,$(EXTRA_BSV_LIBS)) \
+		-bdir $(test_build)/stack-wrapped -vdir $(test_build)/stack-wrapped -info-dir $(test_build)/stack-wrapped \
+		-g mkTestWrapped1 test/stack/TestWrapped.bsv
+	$(BSV) -verilog -e mkTestWrapped1 -vsim iverilog -bdir $(test_build)/stack-wrapped -vdir $(test_build)/stack-wrapped \
+		-vsearch +:$(rtl_search) -o $(test_build)/stack-wrapped/test
+	$(call stack_run,stack-wrapped,wrapped,1,layer_test)
 
 test-regs:
 	$(call bluesim_test,regs,mkTestEthernetRegs,TestEthernetRegs,30s)

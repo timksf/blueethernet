@@ -16,6 +16,11 @@ native Bluespec.
 | `Mdio`, `MdioCsr` | `mkMdioMaster`, `mdio_csrs`, `mkMdioAxiLite` | Clause 22 MDIO master, alone or as a register block |
 | `UdpTraffic` | `mkUdpTraffic`, `mkUdpTrafficAxiLite` | Packet generator and receive counters for throughput tests |
 
+`hdl/src/stack` holds a native protocol stack for datapaths of 1 to 64 bytes: packet blocks (header insert and strip,
+routing, stores, trim, checksums), the Ethernet, VLAN, ARP, IPv4, ICMP and UDP layers on top, and `mkUdpStack`, a ready
+made UDP endpoint with ARP and ping. All of it is simulated only and `mkUdpRgmii` does not use it yet, see
+[the design](docs/native-stack.md).
+
 - Payloads are byte streams on BlueAXI `AXI4_Stream_Rd_Fab#(8, 1)` and `AXI4_Stream_Wr_Fab#(8, 1)`, `last` ends
   a frame and `user[0]` marks a bad one, headers are typed `Get`/`Put`
 - Resets are active-low BSV resets, the wrappers invert them for the RTL
@@ -41,7 +46,7 @@ BlueCSR and the RTL, preferring the project's `libraries/` copies.
 ```sh
 git submodule update --init --recursive
 nix develop ./nix
-make -C hdl test        # Bluesim and Icarus Verilog, including RGMII loopbacks of both MACs
+make -C hdl test -j3    # Bluesim and Icarus Verilog, including RGMII loopbacks of both MACs
 make -C hdl csr_docs    # regenerate docs/registers.md
 ```
 

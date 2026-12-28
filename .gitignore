@@ -8,3 +8,4 @@ hdl/.deps
 *.vcd
 .direnv/
 .envrc
+__pycache__/
